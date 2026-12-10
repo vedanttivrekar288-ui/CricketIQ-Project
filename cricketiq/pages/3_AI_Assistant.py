@@ -287,6 +287,8 @@ h1,h2,h3 {letter-spacing:-.028em}
         st.subheader('3. Select player & match scenario')
         player=st.selectbox('Player',names,index=names.index(preferred) if preferred in names else 0)
         a,b=st.columns(2); opp=a.selectbox('Opposition',sorted(data.opponent.unique())); venue=b.selectbox('Venue',sorted(data.venue.unique()))
+        from iq_intelligence import player_card
+        player_card(player,bat,bowl)
         scenario=(target,player,opp,venue)
         st.caption('Uses all recorded historical innings and the existing saved regression pipeline, not the LLM.')
         if st.button('Predict and analyze inputs',type='primary'):
@@ -341,6 +343,9 @@ h1,h2,h3 {letter-spacing:-.028em}
     if mode=='AI Cricket Assistant':
         selected=st.multiselect('Select up to three players to ask about',names,default=[default],max_selections=3,key='unified_chat_players_'+domain)
         if not selected: st.info('Select at least one player.'); return
+        from iq_intelligence import player_card
+        with st.expander('Selected player photographs',expanded=True):
+            for name in selected: player_card(name,bd,wd)
         evidence={'season':season,'scope':domain,'profiles':[combined_profile(bd,wd,n) for n in selected]}
         st.caption('Try: Compare Bumrah and Shami as bowlers, or analyze an all-rounder’s batting and bowling. Select those players first.')
         sig=(domain,season,tuple(selected))
@@ -369,6 +374,9 @@ h1,h2,h3 {letter-spacing:-.028em}
             if not others: st.warning('Select a scope with at least two players.'); return
             pref='Mohammed Shami' if domain=='Bowling' else 'RG Sharma'
             selected.append(st.selectbox('Player 2',others,index=others.index(pref) if pref in others else 0))
+        from iq_intelligence import player_card
+        for name in selected:
+            player_card(name,bd,wd)
         st.subheader('4. Performance insights')
         profiles=[combined_profile(bd,wd,n) for n in selected]
         if domain!='Bowling':
