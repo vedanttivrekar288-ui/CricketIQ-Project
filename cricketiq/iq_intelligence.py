@@ -12,12 +12,6 @@ import joblib,requests
 from iq_core import role_scores,allrounders,select_xi,errors,WEIGHTS
 ROOT=Path(__file__).resolve().parent
 TEAL='#176B5B'; GOLD='#B28A4D'
-PHOTOS={
- 'V Kohli':('Virat Kohli portrait.jpg','Anand Anil','CC BY-SA 4.0','https://creativecommons.org/licenses/by-sa/4.0/'),
- 'RG Sharma':('Rohit Sharma.jpg','Blnguyen','CC BY-SA 2.5','https://creativecommons.org/licenses/by-sa/2.5/'),
- 'JJ Bumrah':('Jasprit Bumrah.jpg','CRICKETNEXT','CC BY 3.0','https://creativecommons.org/licenses/by/3.0/'),
- 'RA Jadeja':('Ravindra Jadeja in PMO New Delhi.jpg','Prime Minister’s Office, Government of India','GODL-India','https://data.gov.in/sites/default/files/Gazette_Notification_OGDL.pdf'),
-}
 BRANDS={'Mumbai Indians':('MI','#15599B'),'Chennai Super Kings':('CSK','#9A6700'),'Royal Challengers Bengaluru':('RCB','#A32736'),'Royal Challengers Bangalore':('RCB','#A32736'),'Kolkata Knight Riders':('KKR','#5A3C8A'),'Rajasthan Royals':('RR','#A94179'),'Sunrisers Hyderabad':('SRH','#B34D18'),'Delhi Capitals':('DC','#215EA6'),'Punjab Kings':('PBKS','#B3323B'),'Gujarat Titans':('GT','#304C65'),'Lucknow Super Giants':('LSG','#24778A')}
 
 @st.cache_data(show_spinner=False)
@@ -72,36 +66,80 @@ def brand(team):
     short,color=BRANDS.get(team,('IPL','#52635C'))
     st.markdown(f'<span style="display:inline-block;background:{color};color:white;padding:5px 10px;border-radius:5px;font-weight:650">{short}</span> &nbsp; {escape(str(team))}',unsafe_allow_html=True)
 
+# Photos use the player's stable ESPNcricinfo identifier, not fuzzy name searches.
+from io import BytesIO
+import re
+from html import unescape
+
+PHOTO_HEADERS={'User-Agent':'CricketIQ/3.1 (academic project; https://github.com/vedanttivrekar288-ui/CricketIQ-Project)'}
+
 @st.cache_data(ttl=86400,show_spinner=False)
-def photo_bytes(filename):
-    f=filename.replace(' ','_');h=hashlib.md5(f.encode()).hexdigest()
-    url=f'https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{quote(f)}'
+def player_registry():
     try:
-        with requests.get(url,headers={'User-Agent':'CricketIQ academic cricket analytics project/1.0'},timeout=(3,8),stream=True) as r:
-            r.raise_for_status()
-            if not r.headers.get('Content-Type','').startswith('image/'):return None
-            chunks=[];total=0
-            for x in r.iter_content(65536):
-                total+=len(x)
-                if total>5_000_000:return None
-                chunks.append(x)
-            return b''.join(chunks)
-    except requests.RequestException:return None
+        r=requests.get('https://cricsheet.org/register/people.csv',headers=PHOTO_HEADERS,timeout=(3,6));r.raise_for_status()
+        d=pd.read_csv(BytesIO(r.content),dtype=str,keep_default_na=False)
+        return d[['name','unique_name','key_cricinfo']]
+    except (requests.RequestException,ValueError,KeyError):return pd.DataFrame(columns=['name','unique_name','key_cricinfo'])
+
+def plain_html(value):
+    return unescape(re.sub(r'<[^>]*>',' ',str(value))).strip()
+
+@st.cache_data(ttl=21600,show_spinner=False)
+def licensed_portrait(cricinfo_id):
+    if not re.fullmatch(r'[0-9]+',str(cricinfo_id)):return None
+    try:
+        query='SELECT DISTINCT ?person ?personLabel ?image WHERE { ?person wdt:P2697 "'+str(cricinfo_id)+'"; wdt:P18 ?image. SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 20'
+        r=requests.get('https://query.wikidata.org/sparql',params={'query':query,'format':'json'},headers={**PHOTO_HEADERS,'Accept':'application/sparql-results+json'},timeout=(3,7));r.raise_for_status()
+        items=r.json()['results']['bindings'];ids={x['person']['value'] for x in items}
+        if len(ids)!=1:return None
+        from urllib.parse import unquote, urlparse
+        for item in items[:3]:
+            filename=unquote(urlparse(item['image']['value']).path.rsplit('/',1)[-1])
+            r=requests.get('https://commons.wikimedia.org/w/api.php',params={'action':'query','format':'json','titles':'File:'+filename,'prop':'imageinfo','iiprop':'url|extmetadata|mime','iiurlwidth':320},headers=PHOTO_HEADERS,timeout=(3,6));r.raise_for_status()
+            pages=r.json()['query']['pages'];info=next(iter(pages.values())).get('imageinfo',[])
+            if not info:continue
+            info=info[0];meta=info.get('extmetadata',{});get=lambda k:plain_html(meta.get(k,{}).get('value',''))
+            license=get('LicenseShortName');link=get('LicenseUrl');author=get('Attribution') or get('Artist');source=info.get('descriptionurl','');url=info.get('thumburl',info.get('url',''))
+            if not (license.startswith(('CC BY','CC0','Public domain')) and (author or license.startswith(('CC0','Public domain'))) and source.startswith('https://commons.wikimedia.org/') and url.startswith('https://upload.wikimedia.org/') and info.get('mime','').startswith('image/')):continue
+            if license.startswith('CC BY') and not link.startswith('https://creativecommons.org/'):continue
+            with requests.get(url,headers=PHOTO_HEADERS,timeout=(3,6),stream=True) as response:
+                response.raise_for_status();data=bytearray()
+                if not response.headers.get('Content-Type','').startswith('image/'):continue
+                for part in response.iter_content(65536):
+                    data.extend(part)
+                    if len(data)>3_000_000:break
+                if not data or len(data)>3_000_000:continue
+            return {'data':bytes(data),'name':item.get('personLabel',{}).get('value',''),'author':author,'license':license,'license_url':link,'source':source,'file':filename}
+    except (requests.RequestException,ValueError,KeyError,TypeError,StopIteration):return None
+    return None
+
+def player_portrait(name):
+    reg=player_registry();n=str(name).strip().casefold()
+    matches=reg[reg['unique_name'].str.casefold()==n]
+    if matches.empty:matches=reg[reg['name'].str.casefold()==n]
+    ids=set(matches['key_cricinfo'])-{'','nan'}
+    return licensed_portrait(next(iter(ids))) if len(ids)==1 else None
+
+def portrait_view(name,width=140):
+    photo=player_portrait(name)
+    if photo:
+        try:
+            st.image(photo['data'],width=width)
+            st.caption('Photo: '+photo['author']+' · '+photo['license'])
+            st.markdown('[Image source and attribution]('+photo['source']+')'+(' · [Licence]('+photo['license_url']+')' if photo['license_url'].startswith('https://creativecommons.org/') else ''))
+            return
+        except Exception:pass
+    initials=''.join(x[0] for x in str(name).split()[:3] if x).upper()
+    st.markdown(f'<div style="width:{width}px;height:{width}px;background:#E7EFEA;color:#123B36;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700">{escape(initials)}</div>',unsafe_allow_html=True)
+    st.caption('Licensed photograph unavailable')
 
 def player_card(name,b,w):
     h=pd.concat([b[b.player==name][['date','team']],w[w.player==name][['date','team']]]).sort_values('date')
     team=h.iloc[-1].team if not h.empty else 'Unknown'
-    a,c=st.columns([1,3]);photo=PHOTOS.get(name)
-    with a:
-        if photo:
-            file,author,license,link=photo;data=photo_bytes(file)
-            if data:
-                try: st.image(data,width=100)
-                except Exception: st.markdown(f'**{escape(name)}**')
-            else:st.markdown(f'**{escape(name)}**')
-            st.caption(f'Photo: [{author} · {license}](https://commons.wikimedia.org/wiki/File:{quote(file.replace(" ","_"))}) · [license]({link})')
-        else:st.markdown('**'+name+'**');st.caption('Photo unavailable')
+    a,c=st.columns([1,3]);
+    with a:portrait_view(name)
     with c:st.subheader(name);brand(team);st.caption('Latest team in selected records · unofficial team-colour label')
+    st.caption('Player identity: [Cricsheet Register](https://cricsheet.org/register/) (ODC-BY 1.0); photos via Wikidata / Wikimedia Commons.')
 
 def method():
     with st.expander('How CricketIQ Index is calculated'):
@@ -156,6 +194,7 @@ def scenario_page():
     counts=d.groupby('player').size();names=sorted(counts[counts>=3].index)
     if not names:st.info('Not enough player history.');return
     p=st.selectbox('Player',names);opps=sorted(d.opponent.unique());venues=sorted(d.venue.unique());st.caption('Uses all available history up to the saved dataset cutoff; hypothetical opponent/venue, not a fixture forecast.')
+    player_card(p,b,w)
     a,c=st.columns(2);opp1=a.selectbox('Scenario A — opponent',opps);venue1=a.selectbox('Scenario A — venue',venues);opp2=c.selectbox('Scenario B — opponent',opps,index=min(1,len(opps)-1));venue2=c.selectbox('Scenario B — venue',venues,index=min(1,len(venues)-1));sig=(kind,p,opp1,venue1,opp2,venue2)
     if st.button('Compare scenarios',type='primary'):
         st.session_state.pop('iq_scenario',None)
@@ -186,6 +225,9 @@ def matchup_page():
     s=st.selectbox('Season',['All seasons']+sorted(d.season.unique(),reverse=True));d=d if s=='All seasons' else d[d.season==s]
     if d.empty:return
     names=sorted(d.batter.unique());p=st.selectbox('Batter',names,index=names.index('V Kohli') if 'V Kohli' in names else 0);h=d[d.batter==p];names=sorted(h.bowler.unique());q=st.selectbox('Bowler',names,index=names.index('JJ Bumrah') if 'JJ Bumrah' in names else 0);h=h[h.bowler==q];t=h[list(req-{'season','batter','bowler'})].sum();balls=t.balls_faced
+    left,right=st.columns(2)
+    with left: st.markdown('**Batter · '+escape(str(p))+'**');portrait_view(p)
+    with right: st.markdown('**Bowler · '+escape(str(q))+'**');portrait_view(q)
     a,b,c,e=st.columns(4);a.metric('Batter runs',int(t.batter_runs));b.metric('Balls faced',int(balls));c.metric('Credited dismissals',int(t.dismissals));e.metric('Strike rate',fmt(100*t.batter_runs/balls if balls else None));st.write(f"Recorded matches: {int(t.match_count)} · Dot-ball percentage: {fmt(100*t.legal_dots/t.legal_balls if t.legal_balls else None)}%")
     if balls<30:st.warning('Small sample: avoid strong matchup conclusions.')
     st.plotly_chart(px.bar(h,x='season',y='batter_runs',hover_data=['balls_faced','dismissals'],color_discrete_sequence=[TEAL]),use_container_width=True);st.dataframe(h,hide_index=True,use_container_width=True);st.download_button('Download matchup records',h.to_csv(index=False),'matchup.csv','text/csv')
