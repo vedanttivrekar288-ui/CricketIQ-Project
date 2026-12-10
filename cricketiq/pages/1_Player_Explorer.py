@@ -151,6 +151,9 @@ st.divider()
 st.subheader(f'3. {scope} profile: {selected}')
 st.caption(f'{season} | {team}')
 player_records = filtered[filtered.player == selected]
+from iq_intelligence import player_card
+empty_profile = player_records.iloc[:0]
+player_card(selected, empty_profile if is_bowling else player_records, player_records if is_bowling else empty_profile)
 if is_bowling:
     bowling_view(player_records)
 else:
