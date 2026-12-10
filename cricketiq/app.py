@@ -37,17 +37,6 @@ st.markdown("""<style>
 [data-testid="stMetricValue"] {font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.035em}
 h1,h2,h3 {letter-spacing:-.028em}
 [data-testid="stSidebarNav"] {padding-bottom:.6rem}
-/* Emphasize navigation section headings, not the page links. */
-[data-testid="stSidebarNav"] [data-testid="stSidebarNavSectionHeader"],
-[data-testid="stSidebarNav"] [data-testid="stSidebarNavSectionHeader"] *,
-[data-testid="stSidebarNav"] [data-testid="stSidebarNavSection"] > :first-child:not(ul):not(a):not(li),
-[data-testid="stSidebarNav"] [data-testid="stSidebarNavSection"] > :first-child:not(ul):not(a):not(li) :is(span,p),
-[data-testid="stSidebarNav"] :is(button,[role="button"]):not([data-testid="stSidebarNavViewButton"]),
-[data-testid="stSidebarNav"] :is(button,[role="button"]):not([data-testid="stSidebarNavViewButton"]) :is(span,p) {
-    font-weight: 700 !important;
-    color: #123B36 !important;
-}
-
 [data-testid="stChatMessage"] {border:1px solid rgba(100,116,139,.18);border-radius:12px}
 .hero {background:#123B36;color:#FFFFFF;padding:30px 34px;border:1px solid #174D45;border-radius:14px;margin:6px 0 25px}
 .hero h1 {color:#FFFFFF!important;font-size:clamp(1.75rem,3.1vw,2.65rem);margin:0 0 12px;line-height:1.18}
@@ -303,7 +292,7 @@ iq_pages = {key: st.Page(fn,title=label,url_path=path) for key,fn,label,path in 
     ("scout",iq.scouting_page,"AI Scouting Report","AI_Scouting_Report"),
     ("lab",iq.research_page,"Research Lab","Research_Lab"),
 ]}
-nav = st.navigation({
+nav_groups = {
     "Overview": [st.Page(home_page, title="Home", default=True)],
     "Player Performance": [
         st.Page("pages/1_Player_Explorer.py", title="Batting Statistics", url_path="Player_Explorer"),
@@ -321,7 +310,15 @@ nav = st.navigation({
     "Research & Development": [
         st.Page(evaluation_page, title="Model Evaluation", url_path="Model_Evaluation"), iq_pages["lab"],
     ],
-}, expanded=True)
+}
+nav = st.navigation(nav_groups, position="hidden")
+with st.sidebar:
+    st.markdown("### CricketIQ")
+    for group, pages in nav_groups.items():
+        st.markdown(f"**{group}**")
+        for page in pages:
+            st.page_link(page, label=page.title, use_container_width=True)
+        st.divider()
 nav.run()
 st.divider()
 st.caption("CricketIQ | Historical Cricsheet IPL data | Educational machine-learning project")
