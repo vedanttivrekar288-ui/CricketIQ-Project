@@ -1,8 +1,7 @@
 """Add-on pages for CricketIQ. Existing app models, data and AI settings remain intact."""
 from pathlib import Path
 from html import escape
-import hashlib,hmac,json,os,runpy,time
-from urllib.parse import quote
+import hmac,json,os,runpy,time
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -66,111 +65,13 @@ def brand(team):
     short,color=BRANDS.get(team,('IPL','#52635C'))
     st.markdown(f'<span style="display:inline-block;background:{color};color:white;padding:5px 10px;border-radius:5px;font-weight:650">{short}</span> &nbsp; {escape(str(team))}',unsafe_allow_html=True)
 
-# Photos use the player's stable ESPNcricinfo identifier, not fuzzy name searches.
-from io import BytesIO
-import re
-from html import unescape
-
-PHOTO_HEADERS={'User-Agent':'CricketIQ/3.1 (academic project; https://github.com/vedanttivrekar288-ui/CricketIQ-Project)'}
-
-@st.cache_data(ttl=86400,show_spinner=False)
-def player_registry():
-    try:
-        r=requests.get('https://cricsheet.org/register/people.csv',headers=PHOTO_HEADERS,timeout=(3,6));r.raise_for_status()
-        d=pd.read_csv(BytesIO(r.content),dtype=str,keep_default_na=False)
-        return d[['name','unique_name','key_cricinfo']]
-    except (requests.RequestException,ValueError,KeyError):return pd.DataFrame(columns=['name','unique_name','key_cricinfo'])
-
-def plain_html(value):
-    return unescape(re.sub(r'<[^>]*>',' ',str(value))).strip()
-
-@st.cache_data(ttl=21600,show_spinner=False)
-def licensed_portrait(cricinfo_id):
-    if not re.fullmatch(r'[0-9]+',str(cricinfo_id)):return None
-    try:
-        query='SELECT DISTINCT ?person ?personLabel ?image WHERE { ?person wdt:P2697 "'+str(cricinfo_id)+'"; wdt:P18 ?image. SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 20'
-        r=requests.get('https://query.wikidata.org/sparql',params={'query':query,'format':'json'},headers={**PHOTO_HEADERS,'Accept':'application/sparql-results+json'},timeout=(3,7));r.raise_for_status()
-        items=r.json()['results']['bindings'];ids={x['person']['value'] for x in items}
-        if len(ids)!=1:return None
-        from urllib.parse import unquote, urlparse
-        for item in items[:3]:
-            filename=unquote(urlparse(item['image']['value']).path.rsplit('/',1)[-1])
-            r=requests.get('https://commons.wikimedia.org/w/api.php',params={'action':'query','format':'json','titles':'File:'+filename,'prop':'imageinfo','iiprop':'url|extmetadata|mime','iiurlwidth':320},headers=PHOTO_HEADERS,timeout=(3,6));r.raise_for_status()
-            pages=r.json()['query']['pages'];info=next(iter(pages.values())).get('imageinfo',[])
-            if not info:continue
-            info=info[0];meta=info.get('extmetadata',{});get=lambda k:plain_html(meta.get(k,{}).get('value',''))
-            license=get('LicenseShortName');link=get('LicenseUrl');author=get('Attribution') or get('Artist');source=info.get('descriptionurl','');url=info.get('thumburl',info.get('url',''))
-            if not (license.startswith(('CC BY','CC0','Public domain')) and (author or license.startswith(('CC0','Public domain'))) and source.startswith('https://commons.wikimedia.org/') and url.startswith('https://upload.wikimedia.org/') and info.get('mime','').startswith('image/')):continue
-            if license.startswith('CC BY') and not link.startswith('https://creativecommons.org/'):continue
-            with requests.get(url,headers=PHOTO_HEADERS,timeout=(3,6),stream=True) as response:
-                response.raise_for_status();data=bytearray()
-                if not response.headers.get('Content-Type','').startswith('image/'):continue
-                for part in response.iter_content(65536):
-                    data.extend(part)
-                    if len(data)>3_000_000:break
-                if not data or len(data)>3_000_000:continue
-            return {'data':bytes(data),'name':item.get('personLabel',{}).get('value',''),'author':author,'license':license,'license_url':link,'source':source,'file':filename}
-    except (requests.RequestException,ValueError,KeyError,TypeError,StopIteration):return None
-    return None
-
-
-# Exact curated names: no fuzzy identity matching. Original image files, unchanged.
-import base64
-CURATED = [(['V Kohli', 'Virat Kohli'], 'Virat Kohli portrait.jpg', 'Anand Anil', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'), (['JJ Bumrah', 'Jasprit Bumrah'], 'Jasprit Bumrah.jpg', 'CRICKETNEXT', 'CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'), (['RG Sharma', 'Rohit Sharma'], 'Rohit Sharma during the India vs Australia 4th Test match at Narendra Modi Stadium.jpg', 'Prime Minister’s Office, Government of India', 'GODL-India', 'https://data.gov.in/government-open-data-license-india'), (['RA Jadeja', 'Ravindra Jadeja'], 'Ravindrasinh Jadeja during BGT in Ahemdabad.jpg', 'Prime Minister’s Office, Government of India', 'GODL-India', 'https://data.gov.in/government-open-data-license-india'), (['MS Dhoni', 'Mahendra Singh Dhoni'], 'MS Dhoni (late 2010s).jpg', 'B A Raju / Times Of India', 'CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/')]
-
-def curated_photo(name):
-    for aliases, filename, author, license, link in CURATED:
-        if str(name).strip().casefold() in {a.casefold() for a in aliases}:
-            f=filename.replace(' ','_'); h=hashlib.md5(f.encode('utf-8')).hexdigest()
-            return dict(url=f'https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{quote(f)}', source='https://commons.wikimedia.org/wiki/File:'+quote(f), author=author, license=license, license_url=link, file=filename, name=aliases[-1])
-    return None
-
-@st.cache_data(show_spinner=False)
-def read_photo_cache(path, stamp):
-    try: return json.loads(Path(path).read_text(encoding='utf-8'))
-    except (OSError, ValueError): return {}
-
-def curated_local(photo):
-    path=ROOT/'player_photos.json'
-    if not path.is_file(): return None
-    try:
-        encoded=read_photo_cache(str(path),path.stat().st_mtime_ns).get(photo['file'])
-        if encoded: return base64.b64decode(encoded,validate=True)
-    except (OSError, ValueError, TypeError, AttributeError): pass
-    return None
-
-def player_portrait(name):
-    known=curated_photo(name)
-    if known:
-        known['data']=curated_local(known)
-        return known
-
-    reg=player_registry();n=str(name).strip().casefold()
-    matches=reg[reg['unique_name'].str.casefold()==n]
-    if matches.empty:matches=reg[reg['name'].str.casefold()==n]
-    ids=set(matches['key_cricinfo'])-{'','nan'}
-    return licensed_portrait(next(iter(ids))) if len(ids)==1 else None
-
-def portrait_view(name,width=140):
-    photo=player_portrait(name)
-    if photo:
-        try:
-            st.image(photo.get('data') or photo['url'],width=width)
-            st.caption('Photo: '+photo['author']+' · '+photo['license'])
-            st.markdown('[Image source and attribution]('+photo['source']+')'+(' · [Licence]('+photo['license_url']+')' if photo.get('license_url','').startswith('https://') else ''))
-            return
-        except Exception:pass
-    initials=''.join(x[0] for x in str(name).split()[:3] if x).upper()
-    st.markdown(f'<div style="width:{width}px;height:{width}px;background:#E7EFEA;color:#123B36;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700">{escape(initials)}</div>',unsafe_allow_html=True)
-    st.caption('Licensed photograph unavailable')
-
 def player_card(name,b,w):
     h=pd.concat([b[b.player==name][['date','team']],w[w.player==name][['date','team']]]).sort_values('date')
     team=h.iloc[-1].team if not h.empty else 'Unknown'
-    a,c=st.columns([1,3]);
-    with a:portrait_view(name)
-    with c:st.subheader(name);brand(team);st.caption('Latest team in selected records · unofficial team-colour label')
-    st.caption('Player identity: [Cricsheet Register](https://cricsheet.org/register/) (ODC-BY 1.0); photos via Wikidata / Wikimedia Commons.')
+    st.subheader(str(name))
+    brand(team)
+    st.caption('Latest team in selected records · unofficial team-colour label')
+
 
 def method():
     with st.expander('How CricketIQ Index is calculated'):
@@ -257,8 +158,8 @@ def matchup_page():
     if d.empty:return
     names=sorted(d.batter.unique());p=st.selectbox('Batter',names,index=names.index('V Kohli') if 'V Kohli' in names else 0);h=d[d.batter==p];names=sorted(h.bowler.unique());q=st.selectbox('Bowler',names,index=names.index('JJ Bumrah') if 'JJ Bumrah' in names else 0);h=h[h.bowler==q];t=h[list(req-{'season','batter','bowler'})].sum();balls=t.balls_faced
     left,right=st.columns(2)
-    with left: st.markdown('**Batter · '+escape(str(p))+'**');portrait_view(p)
-    with right: st.markdown('**Bowler · '+escape(str(q))+'**');portrait_view(q)
+    with left: st.markdown('**Batter · '+escape(str(p))+'**')
+    with right: st.markdown('**Bowler · '+escape(str(q))+'**')
     a,b,c,e=st.columns(4);a.metric('Batter runs',int(t.batter_runs));b.metric('Balls faced',int(balls));c.metric('Credited dismissals',int(t.dismissals));e.metric('Strike rate',fmt(100*t.batter_runs/balls if balls else None));st.write(f"Recorded matches: {int(t.match_count)} · Dot-ball percentage: {fmt(100*t.legal_dots/t.legal_balls if t.legal_balls else None)}%")
     if balls<30:st.warning('Small sample: avoid strong matchup conclusions.')
     st.plotly_chart(px.bar(h,x='season',y='batter_runs',hover_data=['balls_faced','dismissals'],color_discrete_sequence=[TEAL]),use_container_width=True);st.dataframe(h,hide_index=True,use_container_width=True);st.download_button('Download matchup records',h.to_csv(index=False),'matchup.csv','text/csv')
