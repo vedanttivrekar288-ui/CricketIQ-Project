@@ -344,7 +344,7 @@ h1,h2,h3 {letter-spacing:-.028em}
         selected=st.multiselect('Select up to three players to ask about',names,default=[default],max_selections=3,key='unified_chat_players_'+domain)
         if not selected: st.info('Select at least one player.'); return
         from iq_intelligence import player_card
-        with st.expander('Selected player photographs',expanded=True):
+        with st.expander('Selected player profiles',expanded=True):
             for name in selected: player_card(name,bd,wd)
         evidence={'season':season,'scope':domain,'profiles':[combined_profile(bd,wd,n) for n in selected]}
         st.caption('Try: Compare Bumrah and Shami as bowlers, or analyze an all-rounder’s batting and bowling. Select those players first.')
