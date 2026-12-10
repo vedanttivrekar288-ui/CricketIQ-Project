@@ -113,7 +113,38 @@ def licensed_portrait(cricinfo_id):
     except (requests.RequestException,ValueError,KeyError,TypeError,StopIteration):return None
     return None
 
+
+# Exact curated names: no fuzzy identity matching. Original image files, unchanged.
+import base64
+CURATED = [(['V Kohli', 'Virat Kohli'], 'Virat Kohli portrait.jpg', 'Anand Anil', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'), (['JJ Bumrah', 'Jasprit Bumrah'], 'Jasprit Bumrah.jpg', 'CRICKETNEXT', 'CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'), (['RG Sharma', 'Rohit Sharma'], 'Rohit Sharma during the India vs Australia 4th Test match at Narendra Modi Stadium.jpg', 'Prime Minister’s Office, Government of India', 'GODL-India', 'https://data.gov.in/government-open-data-license-india'), (['RA Jadeja', 'Ravindra Jadeja'], 'Ravindrasinh Jadeja during BGT in Ahemdabad.jpg', 'Prime Minister’s Office, Government of India', 'GODL-India', 'https://data.gov.in/government-open-data-license-india'), (['MS Dhoni', 'Mahendra Singh Dhoni'], 'MS Dhoni (late 2010s).jpg', 'B A Raju / Times Of India', 'CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/')]
+
+def curated_photo(name):
+    for aliases, filename, author, license, link in CURATED:
+        if str(name).strip().casefold() in {a.casefold() for a in aliases}:
+            f=filename.replace(' ','_'); h=hashlib.md5(f.encode('utf-8')).hexdigest()
+            return dict(url=f'https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{quote(f)}', source='https://commons.wikimedia.org/wiki/File:'+quote(f), author=author, license=license, license_url=link, file=filename, name=aliases[-1])
+    return None
+
+@st.cache_data(show_spinner=False)
+def read_photo_cache(path, stamp):
+    try: return json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError): return {}
+
+def curated_local(photo):
+    path=ROOT/'player_photos.json'
+    if not path.is_file(): return None
+    try:
+        encoded=read_photo_cache(str(path),path.stat().st_mtime_ns).get(photo['file'])
+        if encoded: return base64.b64decode(encoded,validate=True)
+    except (OSError, ValueError, TypeError, AttributeError): pass
+    return None
+
 def player_portrait(name):
+    known=curated_photo(name)
+    if known:
+        known['data']=curated_local(known)
+        return known
+
     reg=player_registry();n=str(name).strip().casefold()
     matches=reg[reg['unique_name'].str.casefold()==n]
     if matches.empty:matches=reg[reg['name'].str.casefold()==n]
@@ -124,9 +155,9 @@ def portrait_view(name,width=140):
     photo=player_portrait(name)
     if photo:
         try:
-            st.image(photo['data'],width=width)
+            st.image(photo.get('data') or photo['url'],width=width)
             st.caption('Photo: '+photo['author']+' · '+photo['license'])
-            st.markdown('[Image source and attribution]('+photo['source']+')'+(' · [Licence]('+photo['license_url']+')' if photo['license_url'].startswith('https://creativecommons.org/') else ''))
+            st.markdown('[Image source and attribution]('+photo['source']+')'+(' · [Licence]('+photo['license_url']+')' if photo.get('license_url','').startswith('https://') else ''))
             return
         except Exception:pass
     initials=''.join(x[0] for x in str(name).split()[:3] if x).upper()
