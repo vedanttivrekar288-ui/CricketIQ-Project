@@ -1,0 +1,61 @@
+{
+  "selected_model": "Ridge Regression",
+  "validation": {
+    "Recent 5-innings mean baseline": {
+      "MAE": 0.87945,
+      "RMSE": 1.12068,
+      "R2": -0.14431
+    },
+    "Ridge Regression": {
+      "MAE": 0.79513,
+      "RMSE": 1.03901,
+      "R2": 0.01639
+    },
+    "Random Forest Regression": {
+      "MAE": 0.80405,
+      "RMSE": 1.04235,
+      "R2": 0.01006
+    }
+  },
+  "final_test": {
+    "Ridge Regression": {
+      "MAE": 0.78205,
+      "RMSE": 0.99824,
+      "R2": 0.01801
+    },
+    "Recent 5-innings mean baseline": {
+      "MAE": 0.84714,
+      "RMSE": 1.06803,
+      "R2": -0.12409
+    }
+  },
+  "validation_start": "2022-04-16",
+  "test_start": "2024-05-05",
+  "data_start": "2008-04-18",
+  "data_end": "2026-05-31",
+  "training_rows": 9447,
+  "validation_rows": 1901,
+  "test_rows": 1818,
+  "raw_rows": 14700,
+  "features": [
+    "player",
+    "opponent",
+    "venue",
+    "prior_innings",
+    "career_wickets",
+    "career_economy",
+    "career_balls",
+    "wickets_last_5",
+    "economy_last_5",
+    "balls_last_5",
+    "wickets_last_10",
+    "economy_last_10",
+    "balls_last_10",
+    "wickets_last_15",
+    "economy_last_15",
+    "balls_last_15"
+  ],
+  "sklearn_version": "1.6.1",
+  "source": "https://cricsheet.org/downloads/ipl_json.zip",
+  "cutoff": "2026-05-31"
+}
