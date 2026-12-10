@@ -37,6 +37,17 @@ st.markdown("""<style>
 [data-testid="stMetricValue"] {font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.035em}
 h1,h2,h3 {letter-spacing:-.028em}
 [data-testid="stSidebarNav"] {padding-bottom:.6rem}
+/* Emphasize navigation section headings, not the page links. */
+[data-testid="stSidebarNav"] [data-testid="stSidebarNavSectionHeader"],
+[data-testid="stSidebarNav"] [data-testid="stSidebarNavSectionHeader"] *,
+[data-testid="stSidebarNav"] [data-testid="stSidebarNavSection"] > :first-child:not(ul):not(a):not(li),
+[data-testid="stSidebarNav"] [data-testid="stSidebarNavSection"] > :first-child:not(ul):not(a):not(li) :is(span,p),
+[data-testid="stSidebarNav"] :is(button,[role="button"]):not([data-testid="stSidebarNavViewButton"]),
+[data-testid="stSidebarNav"] :is(button,[role="button"]):not([data-testid="stSidebarNavViewButton"]) :is(span,p) {
+    font-weight: 700 !important;
+    color: #123B36 !important;
+}
+
 [data-testid="stChatMessage"] {border:1px solid rgba(100,116,139,.18);border-radius:12px}
 .hero {background:#123B36;color:#FFFFFF;padding:30px 34px;border:1px solid #174D45;border-radius:14px;margin:6px 0 25px}
 .hero h1 {color:#FFFFFF!important;font-size:clamp(1.75rem,3.1vw,2.65rem);margin:0 0 12px;line-height:1.18}
@@ -135,9 +146,8 @@ def home_page():
     st.subheader("CricketIQ Intelligence Suite")
     a,b,c=st.columns(3)
     with a:
-        st.markdown("**Player Intelligence**  \nTransparent CQI rankings, visual comparisons and actual batter–bowler matchups.")
-        st.page_link(iq_pages["cqi"],label="Explore CricketIQ Index")
-        st.page_link(iq_pages["battle"],label="Compare players")
+        st.markdown("**Player Intelligence**  \nActual batter–bowler matchups from historical deliveries.")
+        st.page_link(iq_pages["matchup"],label="Explore Batter vs Bowler")
     with b:
         st.markdown("**Scenario & Team Intelligence**  \nWhat-if run and wicket estimates, historical XI selection and AI scouting.")
         st.page_link(iq_pages["scenario"],label="Open Match Simulator")
@@ -298,7 +308,7 @@ nav = st.navigation({
     "Player Performance": [
         st.Page("pages/1_Player_Explorer.py", title="Batting Statistics", url_path="Player_Explorer"),
         st.Page("pages/2_Bowling_Statistics.py", title="Bowling Statistics", url_path="Bowling_Intelligence"),
-        iq_pages["cqi"], iq_pages["allround"], iq_pages["battle"], iq_pages["matchup"],
+        iq_pages["matchup"],
     ],
     "Team Analytics": [
         st.Page(dashboard_page, title="IPL Dashboard", url_path="IPL_Dashboard"),
