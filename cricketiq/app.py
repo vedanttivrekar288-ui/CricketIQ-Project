@@ -67,22 +67,32 @@ def load_metrics():
 def load_model():
     return joblib.load(ROOT / "model.joblib")
 
-try:
-    df = load_data()
-    if df.empty:
-        st.error("The batting dataset has no usable records.")
+
+def batting_data():
+    try:
+        data = load_data()
+        if data.empty:
+            raise ValueError("Empty batting dataset")
+        return data
+    except (OSError, ValueError, pd.errors.ParserError) as exc:
+        st.error(f"Unable to load IPL batting data: {exc}")
         st.stop()
-except (OSError, ValueError, pd.errors.ParserError) as exc:
-    st.error(f"Unable to load IPL data: {exc}")
-    st.stop()
 
-st.title("CricketIQ")
-st.caption("Batting & bowling analytics | Machine learning | Generative AI | M.Sc. Data Science")
-page = st.sidebar.radio("Navigation", ["Home", "Player Analytics", "IPL Dashboard", "Model Evaluation"], index=0)
-st.divider()
-players = sorted(df["player"].unique().tolist())
+@st.cache_data
+def load_bowling(path, stamp):
+    data = pd.read_csv(path, low_memory=False)
+    needed = {"player", "date", "team", "opponent", "venue", "runs", "balls", "wickets", "dots"}
+    if needed - set(data.columns):
+        raise ValueError("Bowling columns missing")
+    data["date"] = pd.to_datetime(data.date, errors="coerce")
+    for c in ["runs", "balls", "wickets", "dots"]:
+        data[c] = pd.to_numeric(data[c], errors="coerce")
+    return data.dropna(subset=list(needed)).sort_values("date")
 
-if page == "Home":
+def home_page():
+    df = batting_data()
+    st.title("CricketIQ")
+    st.caption("Batting & bowling analytics | Machine learning | Generative AI | M.Sc. Data Science")
     st.markdown("""<div class="hero"><h1>Cricket intelligence, all in one place.</h1>
     <p>Explore IPL batting and bowling performance, predict runs and wickets, and ask the AI Assistant for data-driven insights.</p>
     <p>Machine learning · GPT-OSS via Groq · Interactive analytics</p></div>""", unsafe_allow_html=True)
@@ -112,15 +122,26 @@ if page == "Home":
     st.subheader("Explore the platform")
     left, right = st.columns(2)
     with left:
-        st.markdown("**Player Analytics & IPL Dashboard**\n\nHistorical batting statistics, season and team filters, recent form and run prediction.")
+        st.markdown("**Player Performance & IPL Dashboard**\n\nHistorical batting and bowling statistics, season and team filters, recent form and opponent analysis.")
+        st.page_link("pages/1_Player_Explorer.py", label="Open Batting Statistics")
+        st.page_link("pages/2_Bowling_Statistics.py", label="Open Bowling Statistics")
     with right:
         st.markdown("**AI Assistant — Batting & Bowling**\n\nPlayer profiles, all-rounder analysis, comparisons, wickets and runs prediction, feature sensitivity and GPT-OSS explanations.")
         st.page_link("pages/3_AI_Assistant.py", label="Open AI Assistant", icon="🏏")
     st.markdown("**Model Evaluation:** Review batting results and bowling validation and final test results, including a historical baseline.")
     st.info("Historical processed records only. Batting and bowling datasets have different coverage. Predictions are uncertain estimates, not live scores or official career totals.")
 
-elif page == "IPL Dashboard":
-    st.header("IPL Batting Analytics Dashboard")
+
+def dashboard_page():
+    st.title("IPL Dashboard")
+    st.caption("Explore team and player performance using historical IPL records.")
+    st.subheader("1. Select performance category")
+    category = st.radio("Category", ["Batting", "Bowling"], horizontal=True)
+    if category == "Bowling":
+        bowling_dashboard()
+        return
+    df = batting_data()
+    st.subheader("2. Filter batting records")
     f1, f2, f3 = st.columns([1, 2, 2])
     seasons = sorted(df.date.dt.year.unique().astype(int).tolist(), reverse=True)
     with f1:
@@ -170,83 +191,43 @@ elif page == "IPL Dashboard":
         st.dataframe(stats.sort_values("total_runs", ascending=False), use_container_width=True, hide_index=True)
         st.download_button("Download filtered records", filtered.to_csv(index=False).encode("utf-8"), "cricketiq_filtered.csv", "text/csv")
 
-elif page == "Player Analytics":
-    st.header("Player Analytics and AI Prediction")
-    default = players.index("V Kohli") if "V Kohli" in players else 0
-    selected = st.selectbox("Search and select a player", players, index=default)
-    full_history = df[df.player == selected].copy()
-    seasons = sorted(full_history.date.dt.year.unique().astype(int).tolist(), reverse=True)
-    season = st.selectbox("Historical season", ["All seasons"] + seasons)
-    p = full_history if season == "All seasons" else full_history[full_history.date.dt.year == season]
-    st.subheader(f"Batting profile: {selected}")
-    st.caption(f"Latest recorded team: {p.iloc[-1].team}")
-    a, b, c, d = st.columns(4)
-    a.metric("Recorded Innings", f"{len(p):,}")
-    b.metric("Total Runs", f"{p.runs.sum():,.0f}")
-    c.metric("Runs per Innings", f"{p.runs.mean():.1f}")
-    d.metric("Highest Score", f"{p.runs.max():.0f}")
-    st.caption("Summaries cover the available feature records, not official complete career totals.")
-    recent = p.tail(15).copy()
-    recent["match_label"] = recent.date.dt.strftime("%d %b %Y") + " | " + recent.opponent
-    st.subheader("Recent batting form")
-    fig = px.bar(recent, x="match_label", y="runs", color="runs", color_continuous_scale="Teal", template="cricketiq_professional", labels={"match_label":"Match", "runs":"Runs"})
-    fig.update_layout(xaxis_tickangle=-45, coloraxis_showscale=False)
-    st.plotly_chart(fig, use_container_width=True, theme=None)
-    st.subheader("Opponent analysis")
-    opp = p.groupby("opponent", as_index=False).agg(innings=("runs", "size"), average_runs=("runs", "mean"))
-    fig = px.bar(opp.sort_values("average_runs", ascending=False).head(12), x="opponent", y="average_runs", hover_data=["innings"], template="cricketiq_professional", labels={"average_runs":"Average runs"})
-    st.plotly_chart(fig, use_container_width=True, theme=None)
-    st.subheader("Recent scorecards")
-    columns = [c for c in ["date", "team", "opponent", "venue", "runs", "balls", "strike_rate"] if c in p]
-    st.dataframe(p[columns].tail(10).sort_values("date", ascending=False), use_container_width=True, hide_index=True)
-    st.download_button("Download player statistics", p.to_csv(index=False).encode("utf-8"), "player_statistics.csv", "text/csv")
 
-    st.divider()
-    st.header("AI Player Runs Prediction")
-    p = full_history
-    latest = p.iloc[-1]
-    st.caption("Predictions use all recorded history, independent of the season filter. Select a hypothetical match scenario. Predictions are estimates, not guaranteed scores or verified upcoming fixtures.")
-    left, right = st.columns(2)
-    with left:
-        opponent = st.selectbox("Opposition", sorted(df.opponent.unique().tolist()))
-    with right:
-        venue = st.selectbox("Venue", sorted(df.venue.unique().tolist()))
-    if st.button("Predict player runs", type="primary"):
-        try:
-            metrics = load_metrics()
-            model = load_model()
-            features = metrics.get("features")
-            if not isinstance(features, list) or not features:
-                raise ValueError("model_metrics.json must contain a nonempty 'features' list")
-            missing = [col for col in features if col not in latest.index]
-            if missing:
-                raise ValueError("Prediction features missing from CSV: " + ", ".join(missing))
-            row = latest[features].to_dict()
-            if "opponent" in features:
-                row["opponent"] = opponent
-            if "venue" in features:
-                row["venue"] = venue
-            for n in (3, 5, 10):
-                if f"avg_runs_last_{n}" in features:
-                    row[f"avg_runs_last_{n}"] = float(p.runs.tail(n).mean())
-                if f"avg_sr_last_{n}" in features:
-                    row[f"avg_sr_last_{n}"] = float(p.strike_rate.tail(n).mean())
-            if "career_avg_before" in features:
-                row["career_avg_before"] = float(p.runs.mean())
-            if "career_sr_before" in features:
-                row["career_sr_before"] = float(p.strike_rate.mean())
-            if "prior_matches" in features:
-                row["prior_matches"] = int(pd.to_numeric(latest["prior_matches"], errors="coerce")) + 1
-            estimate = float(model.predict(pd.DataFrame([row], columns=features))[0])
-            if not np.isfinite(estimate):
-                raise ValueError("Model returned a non-finite prediction")
-            st.metric("Estimated runs", f"{max(0, estimate):.0f}")
-            st.write(f"{selected} vs {opponent} at {venue}")
-            st.caption("Single-point prediction from historical data; this is not a confidence interval.")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            st.error(f"Prediction unavailable: {exc}")
+def bowling_dashboard():
+    try:
+        path = ROOT / "ipl_bowling_records.csv"
+        df = load_bowling(str(path), path.stat().st_mtime_ns)
+    except (OSError, ValueError, KeyError, pd.errors.ParserError):
+        st.warning("Bowling dataset unavailable. Check ipl_bowling_records.csv.")
+        return
+    if df.empty:
+        st.info("No usable bowling records.")
+        return
+    st.subheader("2. Filter bowling records")
+    seasons = sorted(df.date.dt.year.unique().astype(int), reverse=True)
+    season = st.selectbox("IPL season", ["All seasons"] + list(seasons), key="dash_bowl_season")
+    df = df if season == "All seasons" else df[df.date.dt.year == season]
+    teams = st.multiselect("Bowling teams", sorted(df.team.unique()), key="dash_bowl_team")
+    if teams: df = df[df.team.isin(teams)]
+    players = st.multiselect("Bowlers (optional)", sorted(df.player.unique()), key="dash_bowl_players")
+    if players: df = df[df.player.isin(players)]
+    if df.empty:
+        st.info("No records match the filters.")
+        return
+    st.subheader("3. Bowling overview")
+    a,b,c,d = st.columns(4)
+    a.metric("Bowlers", f"{df.player.nunique():,}")
+    b.metric("Bowling innings", f"{len(df):,}")
+    c.metric("Wickets", f"{df.wickets.sum():,.0f}")
+    d.metric("Economy", f"{6*df.runs.sum()/df.balls.sum():.2f}" if df.balls.sum() else "N/A")
+    totals = df.groupby("player", as_index=False).agg(innings=("wickets","size"), wickets=("wickets","sum"), runs_conceded=("runs","sum"), legal_balls=("balls","sum"))
+    totals["economy"] = 6*totals.runs_conceded/totals.legal_balls.replace(0,np.nan)
+    top = totals.nlargest(10,"wickets").sort_values("wickets")
+    st.plotly_chart(px.bar(top,x="wickets",y="player",orientation="h",title="Top wicket takers",template="cricketiq_professional"),use_container_width=True,theme=None)
+    st.dataframe(totals.sort_values("wickets",ascending=False),hide_index=True,use_container_width=True)
+    st.download_button("Download bowling records",df.to_csv(index=False),"filtered_bowling.csv","text/csv")
+    st.caption("Historical bowling records. Economy uses runs conceded per six legal balls.")
 
-elif page == "Model Evaluation":
+def evaluation_page():
     st.header("Model Evaluation")
     try:
         metrics = load_metrics()
@@ -282,5 +263,23 @@ elif page == "Model Evaluation":
     except (OSError, ValueError, KeyError, TypeError):
         st.info("Bowling evaluation unavailable. Check bowling_metrics.json.")
 
+
+# Use one navigation system. The old bowling page is deliberately not registered;
+# its source and trained artifacts stay in GitHub as a reversible backup.
+nav = st.navigation({
+    "Overview": [st.Page(home_page, title="Home", default=True)],
+    "Player Performance": [
+        st.Page("pages/1_Player_Explorer.py", title="Batting Statistics", url_path="Player_Explorer"),
+        st.Page("pages/2_Bowling_Statistics.py", title="Bowling Statistics", url_path="Bowling_Intelligence"),
+    ],
+    "Team Analytics": [
+        st.Page(dashboard_page, title="IPL Dashboard", url_path="IPL_Dashboard"),
+    ],
+    "AI & Research": [
+        st.Page("pages/3_AI_Assistant.py", title="AI Assistant", url_path="AI_Assistant"),
+        st.Page(evaluation_page, title="Model Evaluation", url_path="Model_Evaluation"),
+    ],
+}, expanded=True)
+nav.run()
 st.divider()
 st.caption("CricketIQ | Historical Cricsheet IPL data | Educational machine-learning project")
