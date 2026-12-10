@@ -231,7 +231,6 @@ def evaluation(st):
 
 def main():
     import streamlit as st
-    st.set_page_config(page_title='CricketIQ | AI Assistant',page_icon='🏏',layout='wide',initial_sidebar_state='expanded')
     st.markdown("""<style>
 .block-container {max-width:1440px;padding-top:2.2rem;padding-bottom:3rem}
 [data-testid="stSidebar"] {border-right:1px solid rgba(100,116,139,.20)}
@@ -276,13 +275,16 @@ h1,h2,h3 {letter-spacing:-.028em}
         allowed=bool(key and code and hmac.compare_digest(entered.encode(),code.encode()))
         st.caption('AI enabled' if allowed else 'Enter your existing private access code. Local analytics work without it.')
         st.caption('Selected summaries and your questions are sent to Groq when requested.')
+    st.subheader('1. Choose an AI feature')
     mode=st.radio('Choose a feature',['AI Cricket Assistant','Player Analysis','Player Comparison','Run & Wicket Prediction','Model Evaluation'],horizontal=True)
     if mode=='Model Evaluation': evaluation(st); return
     if mode=='Run & Wicket Prediction':
+        st.subheader('2. Select prediction target')
         target=st.radio('Prediction target',['Batting runs','Bowling wickets'],horizontal=True)
         is_bowl=target=='Bowling wickets'; data=bowl if is_bowl else bat
         if data.empty: st.warning('Required dataset is unavailable.'); return
         names=sorted(data.player.unique()); preferred='JJ Bumrah' if is_bowl else 'V Kohli'
+        st.subheader('3. Select player & match scenario')
         player=st.selectbox('Player',names,index=names.index(preferred) if preferred in names else 0)
         a,b=st.columns(2); opp=a.selectbox('Opposition',sorted(data.opponent.unique())); venue=b.selectbox('Venue',sorted(data.venue.unique()))
         scenario=(target,player,opp,venue)
@@ -323,9 +325,10 @@ h1,h2,h3 {letter-spacing:-.028em}
         st.caption(evidence['sensitivity_method']+' Sensitivity is not causal, additive or SHAP; correlated inputs may create unrealistic combinations.')
         ai_button(st,allowed,key,model_name,'Explain prediction with AI','Explain this model estimate and its uncertainty. Do not invent a new prediction.',evidence,'unified_explain')
         return
-    domain=st.radio('Performance type',['Batting & Bowling','Batting','Bowling'],horizontal=True)
+    st.subheader('2. Select season & performance')
     years=sorted(set(bat.date.dt.year.dropna().astype(int))|set(bowl.date.dt.year.dropna().astype(int)),reverse=True)
     season=st.selectbox('Historical season',['All seasons']+years)
+    domain=st.radio('Performance type',['Batting & Bowling','Batting','Bowling'],horizontal=True)
     bd=bat if season=='All seasons' else bat[bat.date.dt.year==season]
     wd=bowl if season=='All seasons' else bowl[bowl.date.dt.year==season]
     if domain=='Batting': wd=wd.iloc[:0]
@@ -334,6 +337,7 @@ h1,h2,h3 {letter-spacing:-.028em}
     if not names: st.warning('No players match the selected scope.'); return
     default='JJ Bumrah' if domain=='Bowling' else 'V Kohli'
     if default not in names: default=names[0]
+    st.subheader('3. Select player(s)')
     if mode=='AI Cricket Assistant':
         selected=st.multiselect('Select up to three players to ask about',names,default=[default],max_selections=3,key='unified_chat_players_'+domain)
         if not selected: st.info('Select at least one player.'); return
@@ -342,6 +346,7 @@ h1,h2,h3 {letter-spacing:-.028em}
         sig=(domain,season,tuple(selected))
         if st.session_state.get('unified_scope')!=sig:
             st.session_state.unified_scope=sig; st.session_state.unified_chat=[]
+        st.subheader('4. Ask CricketIQ')
         if st.button('Clear chat'): st.session_state.unified_chat=[]
         if allowed:
             for msg in st.session_state.unified_chat:
@@ -364,6 +369,7 @@ h1,h2,h3 {letter-spacing:-.028em}
             if not others: st.warning('Select a scope with at least two players.'); return
             pref='Mohammed Shami' if domain=='Bowling' else 'RG Sharma'
             selected.append(st.selectbox('Player 2',others,index=others.index(pref) if pref in others else 0))
+        st.subheader('4. Performance insights')
         profiles=[combined_profile(bd,wd,n) for n in selected]
         if domain!='Bowling':
             st.subheader('Batting performance')
