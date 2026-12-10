@@ -25,6 +25,9 @@ import streamlit as st
 
 st.set_page_config(page_title="CricketIQ | Cricket Analytics", layout="wide", initial_sidebar_state="expanded")
 ROOT = Path(__file__).resolve().parent
+import sys
+if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
+import iq_intelligence as iq
 
 st.markdown("""<style>
 .block-container {max-width:1440px;padding-top:2.2rem;padding-bottom:3rem}
@@ -129,6 +132,20 @@ def home_page():
         st.markdown("**AI Assistant — Batting & Bowling**\n\nPlayer profiles, all-rounder analysis, comparisons, wickets and runs prediction, feature sensitivity and GPT-OSS explanations.")
         st.page_link("pages/3_AI_Assistant.py", label="Open AI Assistant", icon="🏏")
     st.markdown("**Model Evaluation:** Review batting results and bowling validation and final test results, including a historical baseline.")
+    st.subheader("CricketIQ Intelligence Suite")
+    a,b,c=st.columns(3)
+    with a:
+        st.markdown("**Player Intelligence**  \nTransparent CQI rankings, visual comparisons and actual batter–bowler matchups.")
+        st.page_link(iq_pages["cqi"],label="Explore CricketIQ Index")
+        st.page_link(iq_pages["battle"],label="Compare players")
+    with b:
+        st.markdown("**Scenario & Team Intelligence**  \nWhat-if run and wicket estimates, historical XI selection and AI scouting.")
+        st.page_link(iq_pages["scenario"],label="Open Match Simulator")
+        st.page_link(iq_pages["team"],label="Build a historical XI")
+    with c:
+        st.markdown("**Research Lab**  \nBaseline comparisons, actual versus predicted values and seasonal errors.")
+        st.page_link(iq_pages["lab"],label="Open Research Lab")
+        st.page_link(iq_pages["scout"],label="Create a scouting report")
     st.info("Historical processed records only. Batting and bowling datasets have different coverage. Predictions are uncertain estimates, not live scores or official career totals.")
 
 
@@ -266,18 +283,33 @@ def evaluation_page():
 
 # Use one navigation system. The old bowling page is deliberately not registered;
 # its source and trained artifacts stay in GitHub as a reversible backup.
+iq_pages = {key: st.Page(fn,title=label,url_path=path) for key,fn,label,path in [
+    ("cqi",iq.score_page,"CricketIQ Index","CricketIQ_Index"),
+    ("battle",iq.battle_page,"Player Battle","Player_Battle"),
+    ("allround",iq.allrounder_page,"All-Rounder Rankings","All_Rounder_Rankings"),
+    ("matchup",iq.matchup_page,"Batter vs Bowler","Batter_vs_Bowler"),
+    ("team",iq.team_page,"AI Team Builder","AI_Team_Builder"),
+    ("scenario",iq.scenario_page,"Match Simulator","Match_Simulator"),
+    ("scout",iq.scouting_page,"AI Scouting Report","AI_Scouting_Report"),
+    ("lab",iq.research_page,"Research Lab","Research_Lab"),
+]}
 nav = st.navigation({
     "Overview": [st.Page(home_page, title="Home", default=True)],
     "Player Performance": [
         st.Page("pages/1_Player_Explorer.py", title="Batting Statistics", url_path="Player_Explorer"),
         st.Page("pages/2_Bowling_Statistics.py", title="Bowling Statistics", url_path="Bowling_Intelligence"),
+        iq_pages["cqi"], iq_pages["allround"], iq_pages["battle"], iq_pages["matchup"],
     ],
     "Team Analytics": [
         st.Page(dashboard_page, title="IPL Dashboard", url_path="IPL_Dashboard"),
+        iq_pages["team"],
     ],
-    "AI & Research": [
+    "AI Studio": [
         st.Page("pages/3_AI_Assistant.py", title="AI Assistant", url_path="AI_Assistant"),
-        st.Page(evaluation_page, title="Model Evaluation", url_path="Model_Evaluation"),
+        iq_pages["scenario"], iq_pages["scout"],
+    ],
+    "Research & Development": [
+        st.Page(evaluation_page, title="Model Evaluation", url_path="Model_Evaluation"), iq_pages["lab"],
     ],
 }, expanded=True)
 nav.run()
